@@ -66,37 +66,81 @@ object MicrosoftMail {
         throw IllegalStateException("رفضت Microsoft تجديد التفويض. تفاصيل المحاولات: ${errors.joinToString(" || ")}",null)
     }
 
+    // Match the original bot's password flow: try Microsoft ROPC, then IMAP password.
+    private fun passwordAccessToken(account:MailAccount):String {
+        val cid=account.clientId.ifBlank{DEFAULT_CLIENT_ID}
+        val j=post("$AUTH/token",mapOf(
+            "grant_type" to "password",
+            "client_id" to cid,
+            "username" to account.email,
+            "password" to account.password,
+            "scope" to "https://graph.microsoft.com/Mail.Read offline_access"
+        ))
+        return j.optString("access_token").takeIf{it.isNotBlank()}
+            ?: throw IllegalStateException("Microsoft لم يُرجع رمز وصول لتسجيل كلمة المرور")
+    }
+
     suspend fun latest(account:MailAccount):MailResult=withContext(Dispatchers.IO) {
-        // Match the original bot: when a mailbox password exists, fetch RFC822 over IMAP first.
+        var token:String?=null
+        var rotated:String?=null
+        var passwordFlowError:Exception?=null
+
+        // A stored refresh token is preferred, matching the bot's get_access_for_mailbox().
+        if(account.refreshToken.isNotBlank()) {
+            try {
+                val refreshed=refresh(account.refreshToken,account.clientId)
+                token=refreshed.first
+                rotated=refreshed.second
+            } catch(e:Exception) {
+                passwordFlowError=e
+            }
+        }
+
+        // If no refresh token worked, try ROPC as the original bot does.
+        if(token.isNullOrBlank() && account.password.isNotBlank()) {
+            try { token=passwordAccessToken(account) }
+            catch(e:Exception) { passwordFlowError=e }
+        }
+
+        // Try Graph with the available OAuth access token.
+        if(!token.isNullOrBlank()) {
+            val url="https://graph.microsoft.com/v1.0/me/messages?%24top=1&%24orderby=receivedDateTime%20desc&%24select=subject,from,receivedDateTime,body,bodyPreview"
+            val req=Request.Builder().url(url).header("Authorization","Bearer $token").build()
+            var graphError:Exception?=null
+            http.newCall(req).execute().use { r ->
+                val raw=r.body?.string().orEmpty()
+                if(r.isSuccessful) {
+                    val arr=JSONObject(raw).optJSONArray("value") ?: throw IllegalStateException("لم يُرجع Outlook قائمة رسائل")
+                    if(arr.length()==0) throw IllegalStateException("صندوق البريد فارغ")
+                    val m=arr.getJSONObject(0)
+                    val from=m.optJSONObject("from")?.optJSONObject("emailAddress")
+                    val content=m.optJSONObject("body")?.optString("content").orEmpty().ifBlank{m.optString("bodyPreview")}
+                    val bodyType=m.optJSONObject("body")?.optString("contentType").orEmpty()
+                    val plain=if(bodyType.equals("html",true)) htmlToText(content) else content
+                    val sender=listOf(from?.optString("name").orEmpty(),from?.optString("address").orEmpty()).filter{it.isNotBlank()}.joinToString(" ")
+                    val code=if(sender.contains("superlivellc.com",true) || m.optString("subject").contains("SuperLive",true)) extractOtp(plain) else null
+                    val body=plain.take(3000).let{if(plain.length>3000) it+"\\n\\n... [تم اقتطاع النص]" else it}
+                    return@withContext MailResult(m.optString("subject"),sender,m.optString("receivedDateTime"),body,code,rotated)
+                }
+                graphError=IllegalStateException("Graph ${r.code}: ${safeError(raw)}")
+            }
+
+            // Original bot fallback: same OAuth access token through IMAP XOAUTH2.
+            try { return@withContext latestImapOAuth2(account,token,rotated) }
+            catch(imapError:Exception) {
+                if(account.password.isBlank()) throw IllegalStateException("${graphError?.message ?: "تعذر Graph"}؛ وفشل IMAP XOAUTH2 أيضاً: ${imapError.message}",imapError)
+                passwordFlowError=IllegalStateException("${graphError?.message ?: "تعذر Graph"}؛ IMAP XOAUTH2: ${imapError.message}",imapError)
+            }
+        }
+
+        // Last fallback: direct IMAP password authentication, as in the original bot.
         if(account.password.isNotBlank()) {
             try { return@withContext latestImapPassword(account) }
             catch(imapError:Exception) {
-                // Continue with Graph for accounts where Microsoft has disabled password IMAP.
+                throw IllegalStateException("فشل تسجيل كلمة المرور عبر Microsoft/IMAP: ${passwordFlowError?.message ?: "تعذر التفويض"}؛ ${imapError.message}",imapError)
             }
         }
-        require(account.refreshToken.isNotBlank()){"لا يوجد تفويض صالح أو كلمة مرور محفوظة لهذا البريد"}
-        val (token,rotated)=refresh(account.refreshToken,account.clientId)
-        val url="https://graph.microsoft.com/v1.0/me/messages?%24top=1&%24orderby=receivedDateTime%20desc&%24select=subject,from,receivedDateTime,body,bodyPreview"
-        val req=Request.Builder().url(url).header("Authorization","Bearer $token").build()
-        var graphError:Exception?=null
-        http.newCall(req).execute().use { r ->
-            val raw=r.body?.string().orEmpty()
-            if(r.isSuccessful) {
-                val arr=JSONObject(raw).optJSONArray("value") ?: throw IllegalStateException("لم يُرجع Outlook قائمة رسائل")
-                if(arr.length()==0) throw IllegalStateException("صندوق البريد فارغ")
-                val m=arr.getJSONObject(0); val from=m.optJSONObject("from")?.optJSONObject("emailAddress")
-                val content=m.optJSONObject("body")?.optString("content").orEmpty().ifBlank{m.optString("bodyPreview")}
-                val bodyType=m.optJSONObject("body")?.optString("contentType").orEmpty()
-                val plain=if(bodyType.equals("html",true)) htmlToText(content) else content
-                val sender=listOf(from?.optString("name").orEmpty(),from?.optString("address").orEmpty()).filter{it.isNotBlank()}.joinToString(" ")
-                val code=if(sender.contains("superlivellc.com",true) || m.optString("subject").contains("SuperLive",true)) extractOtp(plain) else null
-                return@withContext MailResult(m.optString("subject"),sender,m.optString("receivedDateTime"),plain,code,rotated)
-            }
-            graphError=IllegalStateException("Graph ${r.code}: ${safeError(raw)}")
-        }
-        // Original bot fallback: use the same OAuth access token with IMAP XOAUTH2.
-        try { return@withContext latestImapOAuth2(account,token,rotated) }
-        catch(imapError:Exception) { throw IllegalStateException("${graphError?.message ?: "تعذر Graph"}؛ وفشل IMAP XOAUTH2 أيضاً: ${imapError.message}",imapError) }
+        throw IllegalStateException(passwordFlowError?.message ?: "لا يوجد تفويض صالح أو كلمة مرور محفوظة لهذا البريد")
     }
 
     private fun latestImapOAuth2(account:MailAccount,accessToken:String,rotated:String?):MailResult {
