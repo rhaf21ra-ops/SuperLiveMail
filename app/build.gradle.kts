@@ -4,6 +4,12 @@ android {
     namespace = "com.alimqotri.superlivemail"
     compileSdk = 36
 
+    packaging {
+        resources {
+            excludes += setOf("META-INF/NOTICE.md", "META-INF/LICENSE.md", "META-INF/NOTICE", "META-INF/LICENSE")
+        }
+    }
+
     defaultConfig {
         applicationId = "com.alimqotri.superlivemail"
         minSdk = 26
