@@ -2,11 +2,11 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 
 android {
     namespace = "com.alimqotri.superlivemail"
-    compileSdk = 37
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.alimqotri.superlivemail"
         minSdk = 26
-        targetSdk = 37
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
     }
