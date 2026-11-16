@@ -43,7 +43,12 @@ object MicrosoftMail {
         val end=System.currentTimeMillis()+device.expires*1000L; var wait=device.interval
         while(System.currentTimeMillis()<end) {
             delay(wait*1000L)
-            try { val j=post("$AUTH/token",mapOf("grant_type" to "urn:ietf:params:oauth:grant-type:device_code","client_id" to clientId,"device_code" to device.code)); return@withContext j.getString("refresh_token") }
+            try {
+                val j=post("$AUTH/token",mapOf("grant_type" to "urn:ietf:params:oauth:grant-type:device_code","client_id" to clientId,"device_code" to device.code))
+                val refresh=j.optString("refresh_token")
+                if(refresh.isBlank()) throw IllegalStateException("Microsoft أكملت التفويض دون إصدار refresh_token. تأكد من الموافقة على صلاحية offline_access ثم أعد ربط الحساب.")
+                return@withContext refresh
+            }
             catch(e:Exception) { val m=e.message.orEmpty(); if(m.contains("authorization_pending")) continue; if(m.contains("slow_down")){wait+=5;continue}; throw e }
         }
         throw IllegalStateException("انتهت مهلة تسجيل الدخول")
