@@ -45,10 +45,21 @@ object MicrosoftMail {
         throw IllegalStateException("انتهت مهلة تسجيل الدخول")
     }
     private fun refresh(refresh:String,clientId:String):Pair<String,String?> {
-        val j=post("$AUTH/token",mapOf("grant_type" to "refresh_token","client_id" to clientId.ifBlank{DEFAULT_CLIENT_ID},"refresh_token" to refresh))
-        val access=j.optString("access_token")
-        if(access.split(".").size!=3) throw IllegalStateException("Microsoft لم يُرجع رمز وصول صالحاً؛ أعد ربط الحساب أو استورد تفويضاً صحيحاً")
-        return access to j.optString("refresh_token").takeIf{it.isNotBlank()}
+        val cid=clientId.ifBlank{DEFAULT_CLIENT_ID}
+        val attempts=listOf(
+            mapOf("grant_type" to "refresh_token","client_id" to cid,"refresh_token" to refresh),
+            mapOf("grant_type" to "refresh_token","client_id" to cid,"refresh_token" to refresh,"scope" to "offline_access"),
+            mapOf("grant_type" to "refresh_token","client_id" to cid,"refresh_token" to refresh,"scope" to "https://graph.microsoft.com/Mail.Read offline_access"),
+            mapOf("grant_type" to "refresh_token","client_id" to cid,"refresh_token" to refresh,"scope" to "Mail.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite offline_access")
+        )
+        var last:Exception?=null
+        for(data in attempts) try {
+            val j=post("$AUTH/token",data)
+            val access=j.optString("access_token")
+            if(access.split(".").size!=3) throw IllegalStateException("Microsoft لم يُرجع رمز وصول صالحاً")
+            return access to j.optString("refresh_token").takeIf{it.isNotBlank()}
+        } catch(e:Exception) { last=e }
+        throw IllegalStateException("فشل تجديد التفويض بعد تجربة نطاقات البوت الأصلي: ${last?.message ?: "خطأ غير معروف"}",last)
     }
 
     suspend fun latest(account:MailAccount):MailResult=withContext(Dispatchers.IO) {
@@ -63,18 +74,51 @@ object MicrosoftMail {
         val (token,rotated)=refresh(account.refreshToken,account.clientId)
         val url="https://graph.microsoft.com/v1.0/me/messages?%24top=1&%24orderby=receivedDateTime%20desc&%24select=subject,from,receivedDateTime,body,bodyPreview"
         val req=Request.Builder().url(url).header("Authorization","Bearer $token").build()
+        var graphError:Exception?=null
         http.newCall(req).execute().use { r ->
             val raw=r.body?.string().orEmpty()
-            if(!r.isSuccessful) throw IllegalStateException("Graph ${r.code}: ${safeError(raw)}")
-            val arr=JSONObject(raw).optJSONArray("value") ?: throw IllegalStateException("لم يُرجع Outlook قائمة رسائل")
-            if(arr.length()==0) throw IllegalStateException("صندوق البريد فارغ")
-            val m=arr.getJSONObject(0); val from=m.optJSONObject("from")?.optJSONObject("emailAddress")
-            val content=m.optJSONObject("body")?.optString("content").orEmpty().ifBlank{m.optString("bodyPreview")}
-            val plain=htmlToText(content)
-            val sender=from?.optString("address").orEmpty()
-            val code=if(sender.equals("noreply@superlivellc.com",true) || m.optString("subject").contains("SuperLive",true)) extractOtp(plain) else null
-            MailResult(m.optString("subject"),sender,m.optString("receivedDateTime"),plain,code,rotated)
+            if(r.isSuccessful) {
+                val arr=JSONObject(raw).optJSONArray("value") ?: throw IllegalStateException("لم يُرجع Outlook قائمة رسائل")
+                if(arr.length()==0) throw IllegalStateException("صندوق البريد فارغ")
+                val m=arr.getJSONObject(0); val from=m.optJSONObject("from")?.optJSONObject("emailAddress")
+                val content=m.optJSONObject("body")?.optString("content").orEmpty().ifBlank{m.optString("bodyPreview")}
+                val bodyType=m.optJSONObject("body")?.optString("contentType").orEmpty()
+                val plain=if(bodyType.equals("html",true)) htmlToText(content) else content
+                val sender=listOf(from?.optString("name").orEmpty(),from?.optString("address").orEmpty()).filter{it.isNotBlank()}.joinToString(" ")
+                val code=if(sender.contains("superlivellc.com",true) || m.optString("subject").contains("SuperLive",true)) extractOtp(plain) else null
+                return@withContext MailResult(m.optString("subject"),sender,m.optString("receivedDateTime"),plain,code,rotated)
+            }
+            graphError=IllegalStateException("Graph ${r.code}: ${safeError(raw)}")
         }
+        // Original bot fallback: use the same OAuth access token with IMAP XOAUTH2.
+        try { return@withContext latestImapOAuth2(account,token,rotated) }
+        catch(imapError:Exception) { throw IllegalStateException("${graphError?.message ?: "تعذر Graph"}؛ وفشل IMAP XOAUTH2 أيضاً: ${imapError.message}",imapError) }
+    }
+
+    private fun latestImapOAuth2(account:MailAccount,accessToken:String,rotated:String?):MailResult {
+        val props=Properties().apply {
+            put("mail.store.protocol","imaps"); put("mail.imaps.host","outlook.office365.com")
+            put("mail.imaps.port","993"); put("mail.imaps.ssl.enable","true")
+            put("mail.imaps.auth.mechanisms","XOAUTH2"); put("mail.imaps.auth.login.disable","true")
+            put("mail.imaps.auth.plain.disable","true"); put("mail.imaps.sasl.enable","false")
+            put("mail.imaps.connectiontimeout","20000"); put("mail.imaps.timeout","30000")
+        }
+        val store=Session.getInstance(props).getStore("imaps")
+        try {
+            store.connect("outlook.office365.com",993,account.email,accessToken)
+            val folder=store.getFolder("INBOX"); folder.open(javax.mail.Folder.READ_ONLY)
+            try {
+                val count=folder.messageCount
+                if(count<1) throw IllegalStateException("صندوق البريد الوارد فارغ")
+                val msg=folder.getMessage(count)
+                val subject=decodeHeader(msg.subject ?: "(بدون عنوان)")
+                val sender=decodeHeader(msg.from?.joinToString(", ") ?: "غير معروف")
+                val date=msg.sentDate?.toString() ?: msg.receivedDate?.toString().orEmpty()
+                val body=extractText(msg).trim().ifBlank{"(لا يوجد نص)"}
+                val otp=if(sender.contains("superlivellc.com",true)||subject.contains("SuperLive",true)) extractOtp(body) else null
+                return MailResult(subject,sender,date,body,otp,rotated)
+            } finally { folder.close(false) }
+        } finally { try{store.close()}catch(_:Exception){} }
     }
 
     private fun latestImapPassword(account:MailAccount):MailResult {
