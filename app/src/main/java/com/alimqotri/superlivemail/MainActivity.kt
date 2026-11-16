@@ -42,14 +42,17 @@ class MainActivity:AppCompatActivity() {
     private fun refreshAccounts() {
         accountList.removeAllViews(); val list=store.accounts()
         if(list.isEmpty()) accountList.addView(TextView(this).apply{text="لا توجد حسابات بعد. أضف حساباً أو استورد ملف TXT.";setPadding(dp(12),dp(12),dp(12),dp(12));setTextColor(0xFF667085.toInt())})
-        list.forEach { a ->
-            val card=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(10),dp(12),dp(10));setBackgroundColor(0xFFFFFFFF.toInt())}
-            card.addView(TextView(this).apply{text=a.email;textSize=16f;setTextColor(0xFF101828.toInt())})
+        list.forEachIndexed { index, a ->
+            val card=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(15),dp(13),dp(15),dp(13));setBackgroundColor(0xFFFFFFFF.toInt());elevation=dp(2);contentDescription="الحساب رقم ${index+1}: ${a.email}"}
+            val heading=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
+            heading.addView(TextView(this).apply{text="#${index+1}";textSize=14f;setTextColor(0xFFFFFFFF.toInt());gravity=Gravity.CENTER;setBackgroundColor(0xFF2563EB.toInt());setPadding(dp(10),dp(6),dp(10),dp(6))})
+            heading.addView(TextView(this).apply{text=a.email;textSize=15f;setTextColor(0xFF101828.toInt());setPadding(dp(10),0,0,0);maxLines=2})
+            card.addView(heading)
             val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
-            row.addView(Button(this).apply{text="جلب آخر رسالة";isAllCaps=false;setOnClickListener{fetch(a)}} ,LinearLayout.LayoutParams(0,dp(48),1f))
-            row.addView(Button(this).apply{text="فحص";isAllCaps=false;setOnClickListener{test(a)}} ,LinearLayout.LayoutParams(0,dp(48),1f))
-            row.addView(Button(this).apply{text="حذف";isAllCaps=false;setOnClickListener{store.remove(a.email);refreshAccounts()}} ,LinearLayout.LayoutParams(0,dp(48),1f))
-            card.addView(row); val lp=LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(9)};accountList.addView(card,lp)
+            row.addView(Button(this).apply{text="جلب أحدث رسالة";isAllCaps=false;setOnClickListener{fetch(a)}} ,LinearLayout.LayoutParams(0,dp(48),1.3f))
+            row.addView(Button(this).apply{text="اختبار";isAllCaps=false;setOnClickListener{test(a)}} ,LinearLayout.LayoutParams(0,dp(48),1f))
+            row.addView(Button(this).apply{text="حذف";isAllCaps=false;setOnClickListener{store.remove(a.email);refreshAccounts()}} ,LinearLayout.LayoutParams(0,dp(48),0.8f))
+            card.addView(row); val lp=LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(12)};accountList.addView(card,lp)
         }
     }
     private fun addAccountDialog() {
