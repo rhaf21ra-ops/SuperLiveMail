@@ -61,7 +61,7 @@ object MicrosoftMail {
         }
         require(account.refreshToken.isNotBlank()){"لا يوجد تفويض صالح أو كلمة مرور محفوظة لهذا البريد"}
         val (token,rotated)=refresh(account.refreshToken,account.clientId)
-        val url="https://graph.microsoft.com/v1.0/me/messages?$top=1&$orderby=receivedDateTime%20desc&$select=subject,from,receivedDateTime,body,bodyPreview"
+        val url="https://graph.microsoft.com/v1.0/me/messages?%24top=1&%24orderby=receivedDateTime%20desc&%24select=subject,from,receivedDateTime,body,bodyPreview"
         val req=Request.Builder().url(url).header("Authorization","Bearer $token").build()
         http.newCall(req).execute().use { r ->
             val raw=r.body?.string().orEmpty()
