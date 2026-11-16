@@ -28,8 +28,12 @@ object MicrosoftMail {
         http.newCall(req).execute().use { r -> val raw=r.body?.string().orEmpty(); if(!r.isSuccessful) throw IllegalStateException("Microsoft ${r.code}: ${safeError(raw)}"); return JSONObject(raw) }
     }
     private fun safeError(raw:String):String = try {
-        val j=JSONObject(raw); j.optJSONObject("error")?.optString("message") ?: "تعذر إكمال طلب Microsoft"
-    } catch(_:Exception) { "تعذر إكمال طلب Microsoft" }
+        val j=JSONObject(raw); val e=j.optJSONObject("error") ?: j
+        val code=e.optString("error").takeIf{it.isNotBlank()}
+        val description=e.optString("error_description").takeIf{it.isNotBlank()}
+        val message=e.optString("message").takeIf{it.isNotBlank()}
+        listOfNotNull(code,message,description).joinToString(" — ").take(1200).ifBlank{"تعذر إكمال طلب Microsoft"}
+    } catch(_:Exception) { raw.take(600).ifBlank{"تعذر إكمال طلب Microsoft"} }
 
     suspend fun beginLogin(clientId:String=DEFAULT_CLIENT_ID)=withContext(Dispatchers.IO) {
         val j=post("$AUTH/devicecode",mapOf("client_id" to clientId,"scope" to SCOPE))
@@ -52,14 +56,14 @@ object MicrosoftMail {
             mapOf("grant_type" to "refresh_token","client_id" to cid,"refresh_token" to refresh,"scope" to "https://graph.microsoft.com/Mail.Read offline_access"),
             mapOf("grant_type" to "refresh_token","client_id" to cid,"refresh_token" to refresh,"scope" to "Mail.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite offline_access")
         )
-        var last:Exception?=null
-        for(data in attempts) try {
+        val errors=mutableListOf<String>()
+        for((index,data) in attempts.withIndex()) try {
             val j=post("$AUTH/token",data)
             val access=j.optString("access_token")
             if(access.split(".").size!=3) throw IllegalStateException("Microsoft لم يُرجع رمز وصول صالحاً")
             return access to j.optString("refresh_token").takeIf{it.isNotBlank()}
-        } catch(e:Exception) { last=e }
-        throw IllegalStateException("فشل تجديد التفويض بعد تجربة نطاقات البوت الأصلي: ${last?.message ?: "خطأ غير معروف"}",last)
+        } catch(e:Exception) { errors.add("محاولة ${index+1}: ${e.message ?: "خطأ غير معروف"}") }
+        throw IllegalStateException("رفضت Microsoft تجديد التفويض. تفاصيل المحاولات: ${errors.joinToString(" || ")}",null)
     }
 
     suspend fun latest(account:MailAccount):MailResult=withContext(Dispatchers.IO) {
