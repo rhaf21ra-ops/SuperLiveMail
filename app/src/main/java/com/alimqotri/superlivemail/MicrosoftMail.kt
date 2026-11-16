@@ -83,23 +83,31 @@ object MicrosoftMail {
     suspend fun latest(account:MailAccount):MailResult=withContext(Dispatchers.IO) {
         var token:String?=null
         var rotated:String?=null
+        var refreshError:Exception?=null
         var passwordFlowError:Exception?=null
 
-        // A stored refresh token is preferred, matching the bot's get_access_for_mailbox().
+        // A stored refresh token is preferred, matching the original bot.
         if(account.refreshToken.isNotBlank()) {
             try {
                 val refreshed=refresh(account.refreshToken,account.clientId)
                 token=refreshed.first
                 rotated=refreshed.second
             } catch(e:Exception) {
+                refreshError=e
                 passwordFlowError=e
             }
         }
 
-        // If no refresh token worked, try ROPC as the original bot does.
+        // Keep the bot's ROPC fallback, but Microsoft may explicitly disable this grant.
+        // AADSTS70003 is not a bad-password error: continue to IMAP/device-code options.
         if(token.isNullOrBlank() && account.password.isNotBlank()) {
             try { token=passwordAccessToken(account) }
-            catch(e:Exception) { passwordFlowError=e }
+            catch(e:Exception) {
+                val detail=e.message.orEmpty()
+                passwordFlowError=if(detail.contains("unsupported_grant_type",true) || detail.contains("AADSTS70003",true)) {
+                    IllegalStateException("Microsoft رفضت طريقة تسجيل الدخول بكلمة المرور (ROPC) لهذا التطبيق/الحساب. استخدم تسجيل دخول Outlook برمز الجهاز، أو وفّر refresh_token صالحاً.",e)
+                } else e
+            }
         }
 
         // Try Graph with the available OAuth access token.
@@ -137,7 +145,8 @@ object MicrosoftMail {
         if(account.password.isNotBlank()) {
             try { return@withContext latestImapPassword(account) }
             catch(imapError:Exception) {
-                throw IllegalStateException("فشل تسجيل كلمة المرور عبر Microsoft/IMAP: ${passwordFlowError?.message ?: "تعذر التفويض"}؛ ${imapError.message}",imapError)
+                val refreshDetail=refreshError?.message?.let{"؛ فشل refresh_token: $it"}.orEmpty()
+                throw IllegalStateException("فشل جلب البريد. ${passwordFlowError?.message ?: "تعذر التفويض"}$refreshDetail؛ فشل IMAP بكلمة المرور: ${imapError.message}",imapError)
             }
         }
         throw IllegalStateException(passwordFlowError?.message ?: "لا يوجد تفويض صالح أو كلمة مرور محفوظة لهذا البريد")
