@@ -49,9 +49,10 @@ class MainActivity:AppCompatActivity() {
             heading.addView(TextView(this).apply{text=a.email;textSize=15f;setTextColor(0xFF101828.toInt());setPadding(dp(10),0,0,0);maxLines=2})
             card.addView(heading)
             val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
-            row.addView(Button(this).apply{text="جلب أحدث رسالة";isAllCaps=false;setOnClickListener{fetch(a)}} ,LinearLayout.LayoutParams(0,dp(48),1.3f))
-            row.addView(Button(this).apply{text="اختبار";isAllCaps=false;setOnClickListener{test(a)}} ,LinearLayout.LayoutParams(0,dp(48),1f))
-            row.addView(Button(this).apply{text="حذف";isAllCaps=false;setOnClickListener{store.remove(a.email);refreshAccounts()}} ,LinearLayout.LayoutParams(0,dp(48),0.8f))
+            row.addView(Button(this).apply{text="جلب";isAllCaps=false;setOnClickListener{fetch(a)}} ,LinearLayout.LayoutParams(0,dp(48),1f))
+            row.addView(Button(this).apply{text="إعادة ربط";isAllCaps=false;setOnClickListener{relink(a)}} ,LinearLayout.LayoutParams(0,dp(48),1.15f))
+            row.addView(Button(this).apply{text="اختبار";isAllCaps=false;setOnClickListener{test(a)}} ,LinearLayout.LayoutParams(0,dp(48),0.85f))
+            row.addView(Button(this).apply{text="حذف";isAllCaps=false;setOnClickListener{store.remove(a.email);refreshAccounts()}} ,LinearLayout.LayoutParams(0,dp(48),0.7f))
             card.addView(row); val lp=LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(12)};accountList.addView(card,lp)
         }
     }
@@ -64,6 +65,35 @@ class MainActivity:AppCompatActivity() {
             if(!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()){status.text="عنوان البريد غير صحيح";return@setPositiveButton}
             lifecycleScope.launch { try { status.text="جارٍ بدء تسجيل الدخول…"; val d=MicrosoftMail.beginLogin(c); androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle("تسجيل الدخول إلى Microsoft").setMessage("افتح ${d.verificationUri} وأدخل الرمز:\n\n${d.userCode}\n\nثم وافق على الصلاحيات. سيكمل التطبيق تسجيل الدخول تلقائياً.").setPositiveButton("تم، أكملت الموافقة") { _,_-> lifecycleScope.launch { try { val rt=MicrosoftMail.completeLogin(d,c);store.put(MailAccount(e,refreshToken=rt,clientId=c));status.text="تم ربط الحساب بنجاح";refreshAccounts() } catch(x:Exception){status.text="فشل تسجيل الدخول: ${x.message}"} } }.setNegativeButton("إلغاء",null).show() } catch(x:Exception){status.text="خطأ: ${x.message}"} }
         }.show()
+    }
+    private fun relink(a:MailAccount) {
+        lifecycleScope.launch {
+            try {
+                val client=a.clientId.ifBlank{MicrosoftMail.DEFAULT_CLIENT_ID}
+                status.text="جارٍ إنشاء طلب تسجيل دخول جديد لـ ${a.email}…"
+                val d=MicrosoftMail.beginLogin(client)
+                androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("إعادة ربط حساب Microsoft")
+                    .setMessage("افتح الرابط التالي وسجّل الدخول إلى الحساب نفسه:\n\n${d.verificationUri}\n\nرمز الجهاز:\n${d.userCode}\n\nبعد الموافقة اضغط «أكملت تسجيل الدخول».")
+                    .setPositiveButton("أكملت تسجيل الدخول") { _, _ ->
+                        lifecycleScope.launch {
+                            try {
+                                status.text="بانتظار موافقة Microsoft…"
+                                val rt=MicrosoftMail.completeLogin(d,client)
+                                if(rt.isBlank()) throw IllegalStateException("لم تُصدر Microsoft رمز refresh_token. أعد الموافقة على صلاحيات Mail.Read ثم حاول مجدداً.")
+                                store.put(a.copy(refreshToken=rt,clientId=client))
+                                status.text="تم تجديد ربط ${a.email} بنجاح"
+                                refreshAccounts()
+                            } catch(e:Exception) {
+                                status.text="فشلت إعادة الربط: ${e.message}"
+                            }
+                        }
+                    }
+                    .setNegativeButton("إلغاء",null).show()
+            } catch(e:Exception) {
+                status.text="تعذر بدء إعادة الربط: ${e.message}"
+            }
+        }
     }
     private fun fetch(a:MailAccount) { lifecycleScope.launch { try {status.text="جارٍ جلب أحدث رسالة من ${a.email}…";val m=MicrosoftMail.latest(a);if(!m.rotatedRefreshToken.isNullOrBlank()) store.put(a.copy(refreshToken=m.rotatedRefreshToken));val text="الموضوع: ${m.subject}\nالمرسل: ${m.sender}\nالتاريخ: ${m.date}\n\n${m.body}"; if(m.otp!=null) {store.setSetting("pending_otp",m.otp); showMessage("تم العثور على رمز SuperLive",text+"\n\nرمز التحقق: ${m.otp}",m.otp)} else showMessage("آخر رسالة",text,null);status.text="اكتمل جلب الرسالة" } catch(x:Exception){status.text="تعذر جلب الرسالة: ${x.message}"} } }
     private fun showMessage(title:String,body:String,otp:String?) { val b=androidx.appcompat.app.AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton("إغلاق",null); if(otp!=null) b.setNeutralButton("نسخ الرمز") { _,_-> val cm=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager;cm.setPrimaryClip(android.content.ClipData.newPlainText("OTP",otp));Toast.makeText(this,"تم نسخ الرمز",Toast.LENGTH_SHORT).show() };b.show() }
