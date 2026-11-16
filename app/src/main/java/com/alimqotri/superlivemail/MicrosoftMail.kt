@@ -50,20 +50,17 @@ object MicrosoftMail {
     }
     private fun refresh(refresh:String,clientId:String):Pair<String,String?> {
         val cid=clientId.ifBlank{DEFAULT_CLIENT_ID}
-        val attempts=listOf(
-            mapOf("grant_type" to "refresh_token","client_id" to cid,"refresh_token" to refresh),
-            mapOf("grant_type" to "refresh_token","client_id" to cid,"refresh_token" to refresh,"scope" to "offline_access"),
-            mapOf("grant_type" to "refresh_token","client_id" to cid,"refresh_token" to refresh,"scope" to "https://graph.microsoft.com/Mail.Read offline_access"),
-            mapOf("grant_type" to "refresh_token","client_id" to cid,"refresh_token" to refresh,"scope" to "Mail.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite offline_access")
-        )
-        val errors=mutableListOf<String>()
-        for((index,data) in attempts.withIndex()) try {
-            val j=post("$AUTH/token",data)
-            val access=j.optString("access_token")
-            if(access.split(".").size!=3) throw IllegalStateException("Microsoft لم يُرجع رمز وصول صالحاً")
-            return access to j.optString("refresh_token").takeIf{it.isNotBlank()}
-        } catch(e:Exception) { errors.add("محاولة ${index+1}: ${e.message ?: "خطأ غير معروف"}") }
-        throw IllegalStateException("رفضت Microsoft تجديد التفويض. تفاصيل المحاولات: ${errors.joinToString(" || ")}",null)
+        // Refresh tokens are bound to the scopes originally consented by the user.
+        // Do not replace them with "offline_access" alone or request broader scopes:
+        // Microsoft rejects those with AADSTS70011/AADSTS70000.
+        val j=post("$AUTH/token",mapOf(
+            "grant_type" to "refresh_token",
+            "client_id" to cid,
+            "refresh_token" to refresh
+        ))
+        val access=j.optString("access_token")
+        if(access.split(".").size!=3) throw IllegalStateException("Microsoft لم يُرجع رمز وصول صالحاً")
+        return access to j.optString("refresh_token").takeIf{it.isNotBlank()}
     }
 
     // Match the original bot's password flow: try Microsoft ROPC, then IMAP password.
