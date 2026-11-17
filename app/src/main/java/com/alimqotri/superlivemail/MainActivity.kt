@@ -52,7 +52,7 @@ class MainActivity:AppCompatActivity() {
         },LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(24)})
         val code=EditText(this).apply {
             hint="رمز التفعيل"
-            singleLine=true
+            isSingleLine=true
             textSize=16f
             inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             setPadding(dp(14),dp(14),dp(14),dp(14))
