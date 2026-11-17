@@ -24,36 +24,187 @@ class MainActivity:AppCompatActivity() {
     private fun dp(v:Int)= (v*resources.displayMetrics.density).toInt()
     override fun onCreate(savedInstanceState:Bundle?) { super.onCreate(savedInstanceState); store=MailStore(this); render() }
     private fun render() {
-        root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(18),dp(18),dp(24));setBackgroundColor(0xFFF7F8FA.toInt())}
-        val scroll=ScrollView(this); scroll.addView(root); setContentView(scroll)
-        root.addView(TextView(this).apply{text="SuperLive Mail";textSize=26f;setTextColor(0xFF14213D.toInt());gravity=Gravity.CENTER;setPadding(0,dp(8),0,dp(14))})
-        root.addView(TextView(this).apply{text="إدارة حسابات Outlook وجلب رموز التحقق";textSize=14f;gravity=Gravity.CENTER;setTextColor(0xFF667085.toInt())})
-        status=TextView(this).apply{text="جاهز";textSize=14f;setPadding(dp(12),dp(12),dp(12),dp(12));setTextColor(0xFF344054.toInt())}; root.addView(status)
-        val actions=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
-        addButton(actions,"＋ إضافة حساب Outlook") { addAccountDialog() }
-        addButton(actions,"📄 استيراد ملف TXT") { val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="text/plain";addCategory(Intent.CATEGORY_OPENABLE)};startActivityForResult(i,pickTxt) }
-        addButton(actions,"⚙ الإعدادات") { settingsDialog() }
-        root.addView(actions)
-        root.addView(TextView(this).apply{text="الحسابات المحفوظة";textSize=19f;setTextColor(0xFF14213D.toInt());setPadding(0,dp(18),0,dp(8))})
-        accountList=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};root.addView(accountList); refreshAccounts()
-        root.addView(TextView(this).apply{text="مصمم التطبيق: علي المقطري";textSize=13f;gravity=Gravity.CENTER;setTextColor(0xFF667085.toInt());setPadding(0,dp(28),0,dp(8))})
+        root=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(18),dp(22),dp(18),dp(28))
+            setBackgroundColor(0xFFF3F5FA.toInt())
+        }
+        val scroll=ScrollView(this).apply { clipToPadding=false }
+        scroll.addView(root)
+        setContentView(scroll)
+
+        val header=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            gravity=Gravity.CENTER
+            setPadding(dp(20),dp(26),dp(20),dp(24))
+            background=rounded(0xFF172554.toInt(),24)
+        }
+        header.addView(TextView(this).apply {
+            text="✦  SuperLive Mail"
+            textSize=27f
+            setTextColor(0xFFFFFFFF.toInt())
+            gravity=Gravity.CENTER
+            typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.BOLD)
+        })
+        header.addView(TextView(this).apply {
+            text="إدارة حسابات Outlook ورموز التحقق بسهولة"
+            textSize=13f
+            gravity=Gravity.CENTER
+            setTextColor(0xFFDCE6FF.toInt())
+            setPadding(0,dp(8),0,0)
+        })
+        root.addView(header,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(16)})
+
+        status=TextView(this).apply {
+            text="●  جاهز"
+            textSize=13f
+            setTextColor(0xFF176B52.toInt())
+            setPadding(dp(14),dp(13),dp(14),dp(13))
+            background=rounded(0xFFE4F5EE.toInt(),14)
+        }
+        root.addView(status,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(16)})
+
+        val actions=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(14),dp(14),dp(14),dp(8))
+            background=rounded(0xFFFFFFFF.toInt(),20)
+            elevation=dp(2).toFloat()
+        }
+        addButton(actions,"＋  إضافة حساب Outlook") { addAccountDialog() }
+        addButton(actions,"▤  استيراد ملف TXT") {
+            val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="text/plain";addCategory(Intent.CATEGORY_OPENABLE)}
+            startActivityForResult(i,pickTxt)
+        }
+        addButton(actions,"⚙  الإعدادات") { settingsDialog() }
+        root.addView(actions,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(22)})
+
+        root.addView(TextView(this).apply {
+            text="حساباتك"
+            textSize=20f
+            typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.BOLD)
+            setTextColor(0xFF172554.toInt())
+            setPadding(dp(2),0,0,dp(10))
+        })
+        accountList=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+        root.addView(accountList)
+        refreshAccounts()
+        root.addView(TextView(this).apply {
+            text="SuperLive Mail  •  مصمم التطبيق: علي المقطري"
+            textSize=12f
+            gravity=Gravity.CENTER
+            setTextColor(0xFF98A2B3.toInt())
+            setPadding(0,dp(26),0,dp(8))
+        })
     }
-    private fun addButton(parent:LinearLayout,label:String,action:()->Unit) { parent.addView(Button(this).apply{text=label;isAllCaps=false;setOnClickListener{action()};layoutParams=LinearLayout.LayoutParams(-1,dp(52)).apply{bottomMargin=dp(7)}}) }
+
+    private fun rounded(color:Int,radius:Int):android.graphics.drawable.GradientDrawable =
+        android.graphics.drawable.GradientDrawable().apply {
+            setColor(color)
+            cornerRadius=dp(radius).toFloat()
+        }
+
+    private fun addButton(parent:LinearLayout,label:String,action:()->Unit) {
+        val primary=label.contains("إضافة")
+        parent.addView(TextView(this).apply {
+            text=label
+            textSize=15f
+            gravity=Gravity.CENTER
+            typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL)
+            setTextColor(if(primary) 0xFFFFFFFF.toInt() else 0xFF243B70.toInt())
+            background=rounded(if(primary) 0xFF315BE8.toInt() else 0xFFEEF2FF.toInt(),14)
+            isClickable=true
+            isFocusable=true
+            setOnClickListener{action()}
+            setPadding(dp(12),dp(15),dp(12),dp(15))
+        },LinearLayout.LayoutParams(-1,dp(52)).apply{bottomMargin=dp(8)})
+    }
+
     private fun refreshAccounts() {
-        accountList.removeAllViews(); val list=store.accounts()
-        if(list.isEmpty()) accountList.addView(TextView(this).apply{text="لا توجد حسابات بعد. أضف حساباً أو استورد ملف TXT.";setPadding(dp(12),dp(12),dp(12),dp(12));setTextColor(0xFF667085.toInt())})
-        list.forEachIndexed { index, a ->
-            val card=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(15),dp(13),dp(15),dp(13));setBackgroundColor(0xFFFFFFFF.toInt());elevation=dp(2).toFloat();contentDescription="الحساب رقم ${index+1}: ${a.email}"}
-            val heading=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
-            heading.addView(TextView(this).apply{text="#${index+1}";textSize=14f;setTextColor(0xFFFFFFFF.toInt());gravity=Gravity.CENTER;setBackgroundColor(0xFF2563EB.toInt());setPadding(dp(10),dp(6),dp(10),dp(6))})
-            heading.addView(TextView(this).apply{text=a.email;textSize=15f;setTextColor(0xFF101828.toInt());setPadding(dp(10),0,0,0);maxLines=2})
+        accountList.removeAllViews()
+        val list=store.accounts()
+        if(list.isEmpty()) {
+            accountList.addView(TextView(this).apply {
+                text="لا توجد حسابات بعد\nأضف حساب Outlook أو استورد ملف TXT للبدء."
+                textSize=14f
+                gravity=Gravity.CENTER
+                setPadding(dp(20),dp(28),dp(20),dp(28))
+                setTextColor(0xFF667085.toInt())
+                background=rounded(0xFFFFFFFF.toInt(),18)
+            })
+        }
+        list.forEachIndexed { index,a ->
+            val card=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL
+                setPadding(dp(16),dp(16),dp(16),dp(14))
+                background=rounded(0xFFFFFFFF.toInt(),20)
+                elevation=dp(2).toFloat()
+                contentDescription="الحساب رقم ${index+1}: ${a.email}"
+            }
+            val heading=LinearLayout(this).apply {
+                orientation=LinearLayout.HORIZONTAL
+                gravity=Gravity.CENTER_VERTICAL
+            }
+            heading.addView(TextView(this).apply {
+                text="${index+1}"
+                textSize=13f
+                typeface=android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(0xFFFFFFFF.toInt())
+                gravity=Gravity.CENTER
+                background=rounded(0xFF315BE8.toInt(),12)
+                setPadding(dp(11),dp(8),dp(11),dp(8))
+            })
+            val emailView=TextView(this).apply {
+                text=a.email
+                textSize=14f
+                typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL)
+                setTextColor(0xFF172554.toInt())
+                setPadding(dp(12),dp(10),dp(4),dp(10))
+                maxLines=2
+                isClickable=true
+                isFocusable=true
+                contentDescription="اضغط لنسخ البريد الإلكتروني"
+                setOnClickListener {
+                    val cm=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Email",a.email))
+                    Toast.makeText(this@MainActivity,"تم نسخ البريد الإلكتروني",Toast.LENGTH_SHORT).show()
+                }
+            }
+            heading.addView(emailView,LinearLayout.LayoutParams(0,-2,1f))
+            heading.addView(TextView(this).apply {
+                text="نسخ"
+                textSize=12f
+                setTextColor(0xFF315BE8.toInt())
+                setPadding(dp(8),dp(8),dp(4),dp(8))
+                setOnClickListener { emailView.performClick() }
+            })
             card.addView(heading)
-            val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
-            row.addView(Button(this).apply{text="جلب";isAllCaps=false;setOnClickListener{fetch(a)}} ,LinearLayout.LayoutParams(0,dp(48),1f))
-            row.addView(Button(this).apply{text="إعادة ربط";isAllCaps=false;setOnClickListener{relink(a)}} ,LinearLayout.LayoutParams(0,dp(48),1.15f))
-            row.addView(Button(this).apply{text="اختبار";isAllCaps=false;setOnClickListener{test(a)}} ,LinearLayout.LayoutParams(0,dp(48),0.85f))
-            row.addView(Button(this).apply{text="حذف";isAllCaps=false;setOnClickListener{store.remove(a.email);refreshAccounts()}} ,LinearLayout.LayoutParams(0,dp(48),0.7f))
-            card.addView(row); val lp=LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(12)};accountList.addView(card,lp)
+            card.addView(TextView(this).apply {
+                text="اضغط على البريد لنسخه"
+                textSize=11f
+                setTextColor(0xFF98A2B3.toInt())
+                setPadding(dp(40),0,0,dp(10))
+            })
+            val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
+            fun actionButton(label:String,color:Int,weight:Float,action:()->Unit) {
+                row.addView(TextView(this@MainActivity).apply {
+                    text=label
+                    textSize=12f
+                    gravity=Gravity.CENTER
+                    typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL)
+                    setTextColor(color)
+                    background=rounded(if(color==0xFFFFFFFF.toInt()) 0xFF315BE8.toInt() else 0xFFF0F3FA.toInt(),11)
+                    isClickable=true
+                    isFocusable=true
+                    setPadding(dp(3),dp(12),dp(3),dp(12))
+                    setOnClickListener{action()}
+                },LinearLayout.LayoutParams(0,dp(44),weight).apply{marginEnd=dp(5)})
+            }
+            actionButton("جلب",0xFFFFFFFF.toInt(),1f){fetch(a)}
+            actionButton("إعادة ربط",0xFF315BE8.toInt(),1.25f){relink(a)}
+            actionButton("اختبار",0xFF315BE8.toInt(),0.9f){test(a)}
+            actionButton("حذف",0xFFB42318.toInt(),0.75f){store.remove(a.email);refreshAccounts()}
+            card.addView(row)
+            accountList.addView(card,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(12)})
         }
     }
     private fun addAccountDialog() {
