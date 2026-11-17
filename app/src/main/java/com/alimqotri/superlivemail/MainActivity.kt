@@ -150,11 +150,13 @@ class MainActivity:AppCompatActivity() {
         root.addView(accountList)
         refreshAccounts()
         root.addView(TextView(this).apply {
-            text="SuperLive Mail  •  مصمم التطبيق: علي المقطري"
-            textSize=12f
+            text="تعديل وبرمجة\nالمهندس علي المقطري\nالمهندس مهند الحمادي"
+            textSize=17f
+            typeface=android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.BOLD)
             gravity=Gravity.CENTER
-            setTextColor(0xFF98A2B3.toInt())
-            setPadding(0,dp(26),0,dp(8))
+            setTextColor(0xFF172554.toInt())
+            setLineSpacing(dp(3).toFloat(),1.05f)
+            setPadding(0,dp(26),0,dp(12))
         })
     }
 
