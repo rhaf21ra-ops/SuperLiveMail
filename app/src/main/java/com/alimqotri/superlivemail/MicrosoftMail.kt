@@ -18,7 +18,7 @@ import javax.mail.internet.MimeMessage
 object MicrosoftMail {
     const val DEFAULT_CLIENT_ID="0d33bf72-5e7c-4c88-861c-0ec795750c42"
     private const val AUTH="https://login.microsoftonline.com/consumers/oauth2/v2.0"
-    private const val SCOPE="https://graph.microsoft.com/Mail.Read offline_access"
+    private const val SCOPE="Mail.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite offline_access"
     private val http=OkHttpClient.Builder().callTimeout(40,TimeUnit.SECONDS).build()
     data class DeviceCode(val code:String,val userCode:String,val verificationUri:String,val message:String,val interval:Int,val expires:Int)
     data class MailResult(val subject:String,val sender:String,val date:String,val body:String,val otp:String?,val rotatedRefreshToken:String?)
@@ -53,19 +53,28 @@ object MicrosoftMail {
         }
         throw IllegalStateException("انتهت مهلة تسجيل الدخول")
     }
+    // Direct Kotlin port of refresh_with_client() from reference/original_bot_8.py.
     private fun refresh(refresh:String,clientId:String):Pair<String,String?> {
         val cid=clientId.ifBlank{DEFAULT_CLIENT_ID}
-        // Refresh tokens are bound to the scopes originally consented by the user.
-        // Do not replace them with "offline_access" alone or request broader scopes:
-        // Microsoft rejects those with AADSTS70011/AADSTS70000.
-        val j=post("$AUTH/token",mapOf(
-            "grant_type" to "refresh_token",
-            "client_id" to cid,
-            "refresh_token" to refresh
-        ))
-        val access=j.optString("access_token")
-        if(access.split(".").size!=3) throw IllegalStateException("Microsoft لم يُرجع رمز وصول صالحاً")
-        return access to j.optString("refresh_token").takeIf{it.isNotBlank()}
+        val attempts=listOf(
+            mapOf("grant_type" to "refresh_token","client_id" to cid,"refresh_token" to refresh),
+            mapOf("grant_type" to "refresh_token","client_id" to cid,"refresh_token" to refresh,"scope" to "offline_access"),
+            mapOf("grant_type" to "refresh_token","client_id" to cid,"refresh_token" to refresh,"scope" to "https://graph.microsoft.com/Mail.Read offline_access"),
+            mapOf("grant_type" to "refresh_token","client_id" to cid,"refresh_token" to refresh,"scope" to SCOPE)
+        )
+        var lastError:Exception?=null
+        for(data in attempts) {
+            try {
+                val j=post("$AUTH/token",data)
+                val access=j.optString("access_token")
+                if(access.isBlank()) throw IllegalStateException("Microsoft لم يُرجع access_token")
+                return access to j.optString("refresh_token").takeIf{it.isNotBlank()}
+            } catch(e:Exception) {
+                lastError=e
+                // Continue exactly like the original Python helper, which tries all scopes.
+            }
+        }
+        throw IllegalStateException("Refresh failed after all attempts: ${lastError?.message ?: "unknown error"}",lastError)
     }
 
     // Match the original bot's password flow: try Microsoft ROPC, then IMAP password.
