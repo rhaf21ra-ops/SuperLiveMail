@@ -22,7 +22,68 @@ class MainActivity:AppCompatActivity() {
     private lateinit var accountList:LinearLayout
     private val pickTxt=410
     private fun dp(v:Int)= (v*resources.displayMetrics.density).toInt()
-    override fun onCreate(savedInstanceState:Bundle?) { super.onCreate(savedInstanceState); store=MailStore(this); render() }
+    override fun onCreate(savedInstanceState:Bundle?) {
+        super.onCreate(savedInstanceState)
+        store=MailStore(this)
+        val activationPrefs=getSharedPreferences("local_activation", MODE_PRIVATE)
+        if (activationPrefs.getBoolean("activated", false)) render() else renderActivation()
+    }
+
+    private fun renderActivation() {
+        val page=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            gravity=Gravity.CENTER
+            setPadding(dp(28),dp(24),dp(28),dp(24))
+            setBackgroundColor(0xFFF3F5FA.toInt())
+        }
+        val title=TextView(this).apply {
+            text="✦  SuperLive Mail"
+            textSize=27f
+            gravity=Gravity.CENTER
+            typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.BOLD)
+            setTextColor(0xFF172554.toInt())
+        }
+        page.addView(title,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(12)})
+        page.addView(TextView(this).apply {
+            text="أدخل رمز التفعيل للمتابعة"
+            textSize=16f
+            gravity=Gravity.CENTER
+            setTextColor(0xFF475467.toInt())
+        },LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(24)})
+        val code=EditText(this).apply {
+            hint="رمز التفعيل"
+            singleLine=true
+            textSize=16f
+            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            setPadding(dp(14),dp(14),dp(14),dp(14))
+            background=rounded(0xFFFFFFFF.toInt(),14)
+        }
+        page.addView(code,LinearLayout.LayoutParams(-1,dp(54)).apply{bottomMargin=dp(14)})
+        val activate=TextView(this).apply {
+            text="تفعيل التطبيق"
+            textSize=16f
+            gravity=Gravity.CENTER
+            typeface=android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(0xFFFFFFFF.toInt())
+            background=rounded(0xFF315BE8.toInt(),14)
+            isClickable=true
+            isFocusable=true
+            setPadding(dp(12),dp(16),dp(12),dp(16))
+            setOnClickListener {
+                if (code.text.toString() == "A@L@I@783005371") {
+                    getSharedPreferences("local_activation", MODE_PRIVATE).edit().putBoolean("activated", true).apply()
+                    Toast.makeText(this@MainActivity,"تم تفعيل التطبيق بنجاح",Toast.LENGTH_SHORT).show()
+                    render()
+                } else {
+                    code.error="رمز التفعيل غير صحيح"
+                    code.text.clear()
+                }
+            }
+        }
+        page.addView(activate,LinearLayout.LayoutParams(-1,dp(54)))
+        setContentView(page)
+    }
+
     private fun render() {
         root=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
